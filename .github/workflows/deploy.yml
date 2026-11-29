@@ -15,13 +15,39 @@ on:
   workflow_dispatch:
   workflow_call:
 
-concurrency:
-  group: deploy-site
-  cancel-in-progress: false
-
 jobs:
+  editorial-result:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - name: Прочитать результат редакции
+        uses: actions/download-artifact@v4
+        with:
+          pattern: editorial-report
+          merge-multiple: true
+          path: report
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - id: check
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          path = Path('report/news-draft.json')
+          published = path.exists() and json.loads(path.read_text())['published'] is True
+          print('published=' + str(published).lower())
+          PY
+
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: editorial-result
+    if: ${{ !cancelled() && (github.event_name != 'workflow_run' || needs.editorial-result.outputs.published == 'true') }}
+    concurrency:
+      group: deploy-site
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -9,6 +9,20 @@ import os
 MASTER = '<ul class="feed"><li><article><h3>Кордоба извинился перед болельщиками за последние результаты команды</h3></article></li></ul>'
 
 class EditorialTests(unittest.TestCase):
+    def test_already_published_match_report_is_not_selected(self):
+        item = dict(title='Краснодар сыграл вничью после пенальти Оласы',
+                    url='https://sports.ru/football/match/report', ts=100000)
+        self.assertEqual(w.candidates([item], MASTER, 100100, [item]), [])
+
+    def test_basketball_cannot_become_a_story_or_a_second_source(self):
+        football = dict(title='Краснодар готовится к матчу с московским Локомотивом',
+                        url='https://sports.ru/football/game', ts=100000)
+        by_name = dict(football, title='Сборная уступила «Локомотиву‑Кубань» в Краснодаре')
+        by_path = dict(football, url='https://championat.com/basketball/game')
+        self.assertEqual(w.candidates([by_name, by_path, football], MASTER, 100100), [football])
+        with self.assertRaisesRegex(ValueError, 'Нет второго'):
+            w.supporting_text(football, football['title'], [by_path], lambda _: self.fail())
+
     def test_missing_key_stops_without_using_a_local_or_paid_model(self):
         with patch.dict(os.environ,{'NORDROUTER_API_KEY':''}),patch.object(w.urllib.request,'urlopen') as call:
             with self.assertRaisesRegex(ValueError,'NORDROUTER_API_KEY'):

@@ -48,7 +48,7 @@ class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
 
 def fetch(url, feed=False):
     if feed:
-        if url != 'https://bikinews.ru/data/news.json':
+        if url not in ('https://bikinews.ru/data/news.json', 'https://bikinews.ru/data/glavnoe.json'):
             raise ValueError('Неизвестная лента')
     elif not permitted(url):
         raise ValueError('Источник не разрешён')
@@ -151,9 +151,16 @@ def extract_article(document):
     return titled(text)
 
 
+def is_basketball(item):
+    path = urllib.parse.unquote(urllib.parse.urlsplit(str(item.get('url', ''))).path)
+    text = str(item.get('title', '')) + '\n' + str(item.get('text', ''))
+    return bool(re.search(r'/(?:basketball|basketbol|basket)(?:/|$)', path, re.I)
+                or re.search(r'баскетбол|(?:локомотив(?:а|у|ом|е)?|локо)[\s‐‑‒–—―−-]+кубан(?:ью?|и)|един(?:ая|ой|ую)\s+лиг[аеуи]\s+втб', text, re.I))
+
+
 def supporting_text(item, article, items, read):
     host = urllib.parse.urlsplit(item['url']).hostname.removeprefix('www.')
-    supports = [i for i in items if permitted(str(i.get('url','')))
+    supports = [i for i in items if permitted(str(i.get('url',''))) and not is_basketball(i)
                 and abs(i.get('ts',0)-item['ts']) < 86400
                 and urllib.parse.urlsplit(i['url']).hostname.removeprefix('www.') != host
                 and (same_story(item['title'],i['title']) or corroborates(article,i))]
@@ -248,7 +255,7 @@ def discover_source_items(fetcher, now, known_urls=()):
             for href,title in parser.links:
                 url = urllib.parse.urljoin(homepage,href).split('#')[0]
                 target = urllib.parse.urlsplit(url)
-                if (url in seen or url in known_urls or not permitted(url)
+                if (url in seen or url in known_urls or not permitted(url) or is_basketball(dict(url=url, title=title))
                     or target.hostname.removeprefix('www.') != host.removeprefix('www.')
                     or not re.search(r'краснодар|мурад\s+мусаев|кордоб|агкацев',title,re.I)):
                     continue
@@ -307,8 +314,9 @@ def previous_stories(master):
     return [plain(x) for x in re.findall(r'<li><article>(.*?)</article></li>', feed, re.S)[:50]]
 
 
-def candidates(items, master, now):
-    existing = previous_stories(master)
+def candidates(items, master, now, published=()):
+    existing = [i['title'] for i in published] + previous_stories(master)
+    published_urls = {i['url'] for i in published}
     result = []
     for item in sorted(items, key=lambda x: x.get('ts', 0), reverse=True):
         title = str(item.get('title', ''))
@@ -317,7 +325,7 @@ def candidates(items, master, now):
         if not isinstance(ts, (int, float)) or not now - 24*3600 <= ts <= now:
             continue
         official = urllib.parse.urlsplit(url).hostname in ('fckrasnodar.ru','www.fckrasnodar.ru')
-        if not permitted(url) or url in master or (not official and not re.search(
+        if not permitted(url) or is_basketball(item) or url in master or url in published_urls or (not official and not re.search(
                 r'краснодар|бык[иао]|мурад\s+мусаев|галицк|кордоб|агкацев', title, re.I)):
             continue
         if any(same_story(title, old) for old in existing):
@@ -474,7 +482,13 @@ def main():
     extra,checks = discover_source_items(fetch,now,set(re.findall(r'href="([^"]+)"',master)))
     seen_urls = {item.get('url') for item in items}
     items += [item for item in extra if item['url'] not in seen_urls]
-    selection = candidates(items, master, now)
+    try:
+        published = json.loads(fetch('https://bikinews.ru/data/glavnoe.json', feed=True))['items'][:50]
+    except (ValueError, OSError, KeyError) as exc:
+        print('::warning::Не удалось прочесть опубликованное «Главное»: '+str(exc))
+        published = []
+    selection = candidates(items, master, now, published)
+    existing = [i['title']+' '+ ' '.join(i['paras']) for i in published] + previous_stories(master)
     report = {'model': MODEL, 'published': False, 'draft': None, 'skipped': [], 'source_checks':checks}
     ask = None
     attempts = 0
@@ -505,7 +519,6 @@ def main():
                 report['skipped'].append({'url':item['url'],'reason':'Достигнут лимит двух попыток генерации за запуск'})
                 break
             attempts += 1
-            existing = previous_stories(master)
             draft = ask(
                 'Ты спортивный редактор. Перескажи новость о Краснодаре своими словами по-русски, 50–70 слов. '
                 'Формат: заголовок (20–120 символов), пустая строка, абзац, пустая строка, второй абзац. '

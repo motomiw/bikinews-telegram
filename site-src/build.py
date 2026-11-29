@@ -144,9 +144,15 @@ def edit_card(match):
 edited_feed = re.sub(r'<li><article>.*?</article></li>', edit_card, feed_html, flags=re.S)
 SRC = SRC.replace(feed_html, edited_feed, 1)
 index = index.replace(feed_html, edited_feed, 1)
-if items and '<h1>' + html.escape(items[0]['title']) + '</h1>' in index:
-    index = re.sub(r'(<article class="lead">.*?<a class="read" href=")[^"]+(">).*?(</a>)',
-                   lambda m: m[1] + items[0]['page'] + m[2] + 'Читать полностью →' + m[3], index, count=1, flags=re.S)
+# Keep a newly confirmed result on top while its report is pending.
+pending_final = max((m.get('final_seen', 0) for m in MATCHDAY.get('matches', {}).values()
+                     if m.get('stage') == 'final' and not m.get('report')), default=0)
+if items and items[0]['ts'] >= pending_final:
+    first = items[0]
+    lead = ('<article class="lead"><h1>' + html.escape(first['title']) + '</h1><p>'
+            + html.escape(next(iter(first['paras']), '')) + '</p><a class="read" href="'
+            + html.escape(first['page'], quote=True) + '">Читать полностью →</a></article>')
+    index = re.sub(r'<article class="lead">.*?</article>', lambda _: lead, index, count=1, flags=re.S)
 (OUT / 'index.html').write_text(index, encoding='utf-8')
 from email.utils import formatdate as _fd
 _rss = ['<?xml version="1.0" encoding="UTF-8"?>', '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>',
