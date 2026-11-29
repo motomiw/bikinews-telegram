@@ -1,0 +1,75 @@
+name: Обновить данные матча и опубликовать сайт
+
+on:
+  workflow_call:
+    inputs:
+      report_due:
+        type: string
+        default: ''
+    outputs:
+      report_due:
+        value: ${{ jobs.sync.outputs.report_due }}
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+      report_due: ${{ steps.pending.outputs.report_due }}
+    steps:
+      - name: Дождаться времени публикации отчёта
+        if: inputs.report_due != ''
+        env:
+          REPORT_DUE: ${{ inputs.report_due }}
+        run: python3 -c "import os, time; time.sleep(max(0, min(900, int(os.environ['REPORT_DUE']) - int(time.time()))))"
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Проверка механизма обновления
+        run: python -m unittest discover -s site-src -p 'test_rpl_sync.py' -v
+      - name: Получить подтверждённые результаты и таблицу
+        run: |
+          python site-src/matchday.py
+          python site-src/build.py
+      - name: Проверить, ожидается ли отчёт после финального свистка
+        id: pending
+        working-directory: site-src
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import matchday
+          deadlines = [m['final_seen'] + 900 for m in matchday.read_state()['matches'].values()
+                       if m.get('stage') == 'final' and not m.get('report')]
+          if deadlines:
+              print(f'report_due={max(deadlines)}')
+          PY
+      - name: Сохранить изменения для сайта
+        id: save
+        run: |
+          git config user.name "bikinews-bot"
+          git config user.email "bikinews-bot@users.noreply.github.com"
+          git add site-src/matchday.json
+          if git diff --cached --quiet; then
+            echo "Новых подтверждённых данных нет."
+            exit 0
+          fi
+          git commit -m "Обновлены таблица РПЛ и результаты"
+          for i in 1 2 3; do
+            if git pull --rebase --autostash origin main && git push; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+  publish:
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

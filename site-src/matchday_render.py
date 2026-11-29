@@ -92,8 +92,14 @@ def render(src, state):
                     offset = item.start()
                     break
         src = src[:start+offset]+entry+'\n'+src[start+offset:]
-    if stories:
-        _,title,lines,m = max(stories,key=lambda s:s[0])
+    leads = list(stories)
+    for m in records.values():
+        if m.get('stage') == 'final' and not m.get('report'):
+            score = ':'.join(map(str, m['score']))
+            label = f"{' и '.join(m['teams'])}: {score}"
+            leads.append((m['final_seen'], label, [f"Матч завершён. {m['comp']}, {m['rnd']}. Голы и статистика в протоколе."], m))
+    if leads:
+        _,title,lines,m = max(leads,key=lambda s:s[0])
         summary = lines[0]
         lead = f'<article class="lead"><h1>{html.escape(title)}</h1><p>{html.escape(summary)}</p><a class="read" href="matches.html#m-{m["d"]}">Календарь и статистика →</a></article>'
         src = re.sub(r'<article class="lead">.*?</article>',lambda _:lead,src,count=1,flags=re.S)

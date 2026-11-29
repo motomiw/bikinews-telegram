@@ -59,6 +59,10 @@ class RPLSyncTests(unittest.TestCase):
         matchday.advance(rec,stage,score,end)
         matchday.advance(rec,stage,score,end+timedelta(minutes=14))
         self.assertNotIn('report',rec)
+        lead = matchday_render.render(master, state).split('<article class="lead">')[1].split('</article>')[0]
+        self.assertIn('0:1', lead)
+        self.assertIn('Матч завершён', lead)
+        self.assertNotIn('превью', lead)
         matchday.advance(rec,stage,score,end+timedelta(minutes=15))
         stamp = rec['report']
         matchday.advance(rec,stage,score,end+timedelta(minutes=30))

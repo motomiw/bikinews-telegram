@@ -139,6 +139,10 @@ def sync():
             state.setdefault('players', {})[comp] = players(rpl.fetch_url(PLAYER_URL.format(*ids)))
         except Exception as exc:
             errors.append(f'{comp}: {exc}')
+    # A stored final remains confirmed even if the provider is down on the follow-up.
+    for record in records.values():
+        if record.get('stage') == 'final' and not record.get('report'):
+            advance(record, 'final', record['score'], now)
     print('\n'.join('::warning::' + e for e in errors))
     output = json.dumps(state, ensure_ascii=False, indent=1) + '\n'
     if not FILE.exists() or FILE.read_text(encoding='utf8') != output:
