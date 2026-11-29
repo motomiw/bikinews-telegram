@@ -30,10 +30,10 @@ def main():
     ftp=connect()
     previous=get(ftp,REMOTE)
     text=previous.decode('utf-8-sig').replace('\r\n','\n').strip()
-    baseline=(ROOT/'news-baseline.sha256').read_text().strip()
+    baselines=(ROOT/'news-baseline.sha256').read_text().splitlines()
     # Первый запуск сверяем с файлом владельца; повторный — с нашей установленной версией.
     installed=(ROOT/'news.php').read_bytes()
-    if hashlib.sha256(text.encode()).hexdigest()!=baseline and previous!=installed:
+    if hashlib.sha256(text.encode()).hexdigest() not in baselines and previous!=installed:
         raise RuntimeError('Рабочий news.php отличается от проверенного файла. Замена отменена.')
     match=re.search(r"define\('SECRET',\s*'([^']+)'\)",text)
     if match:

@@ -41,6 +41,22 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(news['sources']),2)
         self.assertFalse(news['sources'][1]['ok'])
         self.assertFalse((self.root/'data/tg-state.json').exists())
+    def test_remove_basketball_from_incoming_saved_feed_and_archive(self):
+        now = int(time.time())
+        rows = [
+            ('Сборная России уступила «Локомотиву-Кубань» в «Краснодаре»','https://example.test/team',now),
+            ('В Краснодаре завершилась встреча сборной','https://example.test/basketball/game',now),
+            ('Краснодар встретится с московским «Локомотивом»','https://example.test/football/game',now),
+        ]
+        saved = [dict(title=t, url=u, text='', source='СМИ', ts=s) for t,u,s in rows]
+        for filename in ('news.json','archive.json'):
+            (self.root/'data'/filename).write_text(json.dumps({'items':saved}))
+        result = self.run_collector([['СМИ', self.rss('new.xml', rows), 'rss']])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for filename in ('news.json','archive.json'):
+            items = json.loads((self.root/'data'/filename).read_text())['items']
+            self.assertEqual([i['url'] for i in items], [rows[2][1]])
+
     def test_total_failure_keeps_feed_and_archive_exactly(self):
         original='{"updated":123,"items":[]}'
         for filename in ('news.json','archive.json'):(self.root/'data'/filename).write_text(original)

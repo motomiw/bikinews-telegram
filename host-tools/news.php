@@ -258,8 +258,15 @@ function bn_parse_html($html, $base) {
 }
 
 // сохранённая ранее новость остаётся, если она с сайта клуба или о «Краснодаре» в заголовке
+function bn_basketball($title, $text, $url) {
+    $path = rawurldecode((string)parse_url($url, PHP_URL_PATH));
+    return preg_match('~/(?:basketball|basketbol|basket)(?:/|$)~i', $path)
+        || preg_match('~баскетбол|(?:локомотив(?:а|у|ом|е)?|локо)[\s\p{Pd}−]+кубан(?:ь[ю]?|и)|един(?:ая|ой|ую)\s+лиг[аеуи]\s+втб~iu', $title . "\n" . $text);
+}
+
 function bn_keep($it) {
     global $KEYWORDS, $EXCLUDE;
+    if (bn_basketball($it['title'], $it['text'] ?? '', $it['url'])) { return false; }
     if (strpos($it['source'], 'ФК') === 0) { return true; }
     return bn_match($it['title'], $KEYWORDS, $EXCLUDE);
 }
@@ -293,7 +300,7 @@ foreach ($FEEDS as $feedIndex => $feed) {
         $successful++;
         foreach ($officialItems as $it) {
             $title = $it['title'];
-            if (mb_strlen($title, 'UTF-8') < 15) { continue; }
+            if (mb_strlen($title, 'UTF-8') < 15 || bn_basketball($title, '', $it['link'])) { continue; }
             if (bn_match($title, $OFFICIAL_SKIP, array())) { continue; }
             if (isset($seenOff[$it['id']])) {
                 $ts = (int)$seenOff[$it['id']];
@@ -324,7 +331,7 @@ foreach ($FEEDS as $feedIndex => $feed) {
         $link  = trim($it['link']);
         if ($title === '' || !preg_match('~^https?://~', $link)) { continue; }
         // о «Краснодаре» должен быть сам заголовок; анонс проверяем только на слова-исключения
-        if (!bn_match($title, $KEYWORDS, $EXCLUDE) || bn_match($desc, $EXCLUDE, array())) { continue; }
+        if (bn_basketball($title, $desc, $link) || !bn_match($title, $KEYWORDS, $EXCLUDE) || bn_match($desc, $EXCLUDE, array())) { continue; }
         $ts = strtotime($it['pubDate']);
         if (!$ts || $ts > time() + 3600) { continue; }
         $found[] = array('title' => $title, 'text' => bn_snippet($desc, SNIPPET_LEN),
