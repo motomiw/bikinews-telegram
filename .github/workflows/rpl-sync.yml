@@ -14,13 +14,42 @@ concurrency:
 
 jobs:
   sync:
-    uses: ./.github/workflows/rpl-update.yml
-    secrets: inherit
-
-  report:
-    needs: sync
-    if: needs.sync.outputs.report_due != ''
-    uses: ./.github/workflows/rpl-update.yml
-    with:
-      report_due: ${{ needs.sync.outputs.report_due }}
-    secrets: inherit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Проверка механизма обновления
+        run: python -m unittest discover -s site-src -p 'test_rpl_sync.py' -v
+      - name: Получить подтверждённые результаты и таблицу
+        run: |
+          python site-src/matchday.py
+          python site-src/build.py
+      - name: Сохранить изменения для сайта
+        run: |
+          git config user.name "bikinews-bot"
+          git config user.email "bikinews-bot@users.noreply.github.com"
+          git add site-src/matchday.json
+          echo 'changed=false' > rpl-report.txt
+          if git diff --cached --quiet; then
+            echo "Новых подтверждённых данных нет."
+            exit 0
+          fi
+          git commit -m "Обновлены таблица РПЛ и результаты"
+          for i in 1 2 3; do
+            if git pull --rebase --autostash origin main && git push; then
+              echo 'changed=true' > rpl-report.txt
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Передать результат публикации сайту
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpl-report
+          path: rpl-report.txt

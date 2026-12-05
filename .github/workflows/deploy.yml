@@ -9,7 +9,7 @@ on:
       - 'site-src/**'
       - '.github/workflows/deploy.yml'
   workflow_run:
-    workflows: ['Редакция → Главное']
+    workflows: ['Редакция → Главное', 'РПЛ → таблица и матчи']
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       - name: Прочитать результат редакции
         uses: actions/download-artifact@v4
         with:
-          pattern: editorial-report
+          pattern: ${{ github.event.workflow_run.name == 'РПЛ → таблица и матчи' && 'rpl-report' || 'editorial-report' }}
           merge-multiple: true
           path: report
           github-token: ${{ github.token }}
@@ -37,14 +37,18 @@ jobs:
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           from pathlib import Path
-          path = Path('report/news-draft.json')
-          published = path.exists() and json.loads(path.read_text())['published'] is True
+          if '${{ github.event.workflow_run.name }}' == 'РПЛ → таблица и матчи':
+              path = Path('report/rpl-report.txt')
+              published = path.exists() and 'changed=true' in path.read_text()
+          else:
+              path = Path('report/news-draft.json')
+              published = path.exists() and json.loads(path.read_text())['published'] is True
           print('published=' + str(published).lower())
           PY
 
   deploy:
     needs: editorial-result
-    if: ${{ !cancelled() && (github.event_name != 'workflow_run' || needs.editorial-result.outputs.published == 'true') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && needs.editorial-result.outputs.published == 'true')) }}
     concurrency:
       group: deploy-site
       cancel-in-progress: false
